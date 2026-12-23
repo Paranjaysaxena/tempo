@@ -114,6 +114,8 @@ const Store = (() => {
   async function build(id) {              // safe to run again after an interruption
     const tpl = await template(); tell({phase:'setup',progress:.25,step:'Copying the Tempo template'});
     if (!(await io.tabs(id)).some(t => t.title === 'Settings')) await io.batch(id,tpl.requests);
+    // New sheets start on GMT, which would make the sheet's own idea of today wrong for most people
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; if (timeZone) await io.batch(id,[{updateSpreadsheetProperties:{properties:{timeZone},fields:'timeZone'}}]).catch(() => {});
     let i = 0; for (const v of tpl.values) { tell({progress:.45+.45*i++/tpl.values.length,step:`Setting up ${v.range.split('!')[0].replace(/'/g,'')}`}); await io.set(id,v.range,v.values); }
     tell({progress:.95,step:'Finishing up'}); const now = hooks.settings(); await io.set(id,`Settings!A2:C${SETTINGS.length+2}`,[['Tempo version',tpl.version,'Used by Tempo. Please leave it'],...SETTINGS.map(([k,l,d,w]) => [l,now[k] ?? d,w])]);
   }
