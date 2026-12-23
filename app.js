@@ -2,11 +2,11 @@
 const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COLORS = {brick:'#b3361b',rose:'#a82a5c',violet:'#6b3fa0',blue:'#2456a6',teal:'#0f6b6b',moss:'#4f6b1d',ochre:'#8a5a00',slate:'#4a5568'};
 const PRI = ['None','Low','Medium','High'], REP = {'':'Doesn’t repeat',day:'Every day',workday:'Every weekday',week:'Every week',month:'Every month'}, PST = {active:'Active',hold:'On hold',done:'Done'};
-const IC = {today:'<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>',tasks:'<path d="M4 6l1.5 1.5L8 5M4 13l1.500 1.500L8 12M4 20l1.500 1.500L8 19M12 6h8M12 13h8M12 20h8"/>',projects:'<path d="M3 6h7l2 3h9v11H3z"/>',focus:'<path d="M9 3h6l4 18H5zM12 17L17 6"/>',setup:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',play:'<path d="M8 5l11 7-11 7z"/>',pause:'<path d="M8 5v14M16 5v14"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',plus:'<path d="M12 5v14M5 12h14"/>',back:'<path d="M15 5l-7 7 7 7"/>',edit:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>'};
+const IC = {today:'<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>',tasks:'<path d="M4 6l1.5 1.5L8 5M4 13l1.500 1.500L8 12M4 20l1.500 1.500L8 19M12 6h8M12 13h8M12 20h8"/>',projects:'<path d="M3 6h7l2 3h9v11H3z"/>',focus:'<path d="M9 3h6l4 18H5zM12 17L17 6"/>',rewards:'<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H3c0 3 1.500 5 4.500 5M17 6h4c0 3-1.500 5-4.500 5"/>',setup:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',play:'<path d="M8 5l11 7-11 7z"/>',pause:'<path d="M8 5v14M16 5v14"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',plus:'<path d="M12 5v14M5 12h14"/>',back:'<path d="M15 5l-7 7 7 7"/>',edit:'<path d="M4 20l1-4L16 5l3 3L8 19z"/>'};
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
 
 const DEF = Object.fromEntries(Store.SETTINGS.map(([k,,d]) => [k,d]));
-let S = {projects:{},tasks:{},focus:{},miles:{},settings:{...DEF}}, ready = false;
+let S = {projects:{},tasks:{},focus:{},miles:{},rewards:{},older:0,settings:{...DEF}}, ready = false;
 const U = {view:'today',pid:null,filter:'open',q:'',keep:new Set(),draft:'',form:null};
 const today = () => Dates.today(), list = t => Object.values(S[t]), open = () => list('tasks').filter(t => t.st !== 'done'), P = id => S.projects[id], col = p => COLORS[p?.color] || COLORS.slate;
 const isToday = t => t.st !== 'done' && (t.due && t.due <= today() || t.plan && t.plan <= today());
@@ -20,15 +20,31 @@ function apply(changes) {
     if (t==='tasks' || t==='miles') { const p = P(v.pid); v.pn = p?.name || ''; if (!p) v.pid = ''; }
     S[t][id] = v; Store.put(t,id,v);
   }
-  render();
+  reckon(); render();
+}
+
+/* ---------- beats: bonuses, badges and level changes are settled after every change ---------- */
+let level = -1, joys = [], joyT; const cheered = new Set();
+function reckon() {
+  if (!ready || !Store.st.loadedAt) return; const {out,joy} = Rewards.check(S,S.settings.goal);
+  for (const [t,id,v] of out) { if (v) S[t][id] = v; else delete S[t][id]; Store.put(t,id,v); }
+  const x = Rewards.totals(S); if (level>=0 && x.level>level) joy.push({t:`You’ve reached ${x.name}`,s:x.next?`Level ${x.level+1} of 8. ${x.need.toLocaleString('en-GB')} beats to ${x.next}`:'The fastest tempo there is'}); level = x.level;
+  const fresh = joy.filter(j => !cheered.has(today()+j.t)); fresh.forEach(j => cheered.add(today()+j.t));   // once a day each, even after an undo
+  if (S.settings.party==='Yes' && fresh.length) { joys.push(...fresh); setTimeout(celebrate,500); }
+}
+function celebrate() {
+  const el = $('party'); if (!el.hidden || !joys.length) return; if (U.form) return void setTimeout(celebrate,1500); const j = joys.shift(), C = ['#fbe7e3','#d5380f','#f2683f','#e6b9b3'];
+  el.innerHTML = `${Array.from({length:18},(_,i) => `<i style="left:${(i*37+11)%100}%;background:${C[i%4]};animation-delay:${(i*7%10)/10}s"></i>`).join('')}<div><svg class="ic" style="width:52px;height:52px" viewBox="0 0 24 24" aria-hidden="true">${IC.rewards}</svg><h2>${esc(j.t)}</h2><p>${esc(j.s)}</p><button class="btn" data-act="joy">${joys.length?'Next':'Nice'}</button></div>`; el.hidden = false; chime(true); clearTimeout(joyT); joyT = setTimeout(A.joy,9000);
 }
 function commit(changes,label) { const undo = changes.map(([t,id]) => [t,id,S[t][id] ? structuredClone(S[t][id]) : null]).reverse(); apply(changes); if (label) toast(label,() => apply(undo)); }
 const newTask = o => ({id:Store.newId(),name:'',st:'todo',pid:'',due:'',time:'',pri:0,est:0,tags:[],notes:'',plan:'',rep:'',done:'',d:today(),at:Date.now(),subs:[],...o});
 const newProject = name => ({id:Store.newId(),name,st:'active',due:'',color:Object.keys(COLORS)[list('projects').length%8],goal:'',at:Date.now()});
+// Tidying away finished work doesn’t cost its beats
+function keepBeats(t,id) { const x = S[t][id], n = t==='tasks' ? Rewards.task(x) : x.done ? Rewards.MILE : 0; return n ? [['rewards','kept-'+id,{id:'kept-'+id,name:x.name,beats:n,kind:'earned',d:x.done && x.done!==true ? x.done : today()}]] : []; }
 function finish(id) {
   const t = S.tasks[id]; if (!t) return; if (t.st==='done') return commit([['tasks',id,{...t,st:'todo',done:''}]],'Task reopened');
-  const c = [['tasks',id,{...t,st:'done',done:today()}]]; let msg = 'Done';
-  if (t.rep) { const due = Dates.next(t.rep,t.due||t.plan||today()); c.push(['tasks',...(n => [n.id,n])(newTask({...structuredClone(t),id:Store.newId(),st:'todo',done:'',plan:'',due,d:today(),at:Date.now(),subs:t.subs.map(s => ({...s,d:0})),old:undefined}))]); msg = `Done. Next one: ${Fmt.day(due)}`; }
+  const c = [['tasks',id,{...t,st:'done',done:today()}]]; let msg = `Done, +${Rewards.task(c[0][2])} beats`;
+  if (t.rep) { const due = Dates.next(t.rep,t.due||t.plan||today()); c.push(['tasks',...(n => [n.id,n])(newTask({...structuredClone(t),id:Store.newId(),st:'todo',done:'',plan:'',due,d:today(),at:Date.now(),subs:t.subs.map(s => ({...s,d:0})),old:undefined}))]); msg += `. Next one: ${Fmt.day(due)}`; }
   if (clk.tid===id && clk.s==='idle') setClock({tid:''}); commit(c,msg);
 }
 function add(text) {
@@ -66,6 +82,7 @@ const VIEWS = {
     return `<div class="band"><div class="in"><div class="row"><h1 class="grow">${d.toLocaleDateString('en-GB',{weekday:'long'})}, ${d.toLocaleDateString('en-GB',{day:'numeric',month:'long'})}</h1><button class="icon narrow" data-act="go" data-id="setup" aria-label="Settings">${ic('setup')}</button></div>
       <div class="beats" role="img" aria-label="${full} of ${goal} focus sessions done today">${Array.from({length:Math.min(16,Math.max(goal,full))},(_,i) => `<i${i<full?' class="on"':''}></i>`).join('')}</div>
       <p class="mut">${full} of ${goal} focus sessions${mins?`, ${Fmt.mins(mins)}`:''}. ${all.length?`${all.length} task${all.length>1?'s':''} to go`:done.length?'All tasks done':'Nothing planned yet'}${done.length&&all.length?`, ${done.length} done`:''}.</p>
+      ${(() => { const x = Rewards.totals(S), k = Rewards.streak(S); return `<button class="rbar" data-act="go" data-id="rewards">${ic('rewards')}<span><b>${x.name}</b></span><span>${x.left.toLocaleString('en-GB')} beats</span>${k.days?`<span>${k.days}-day streak</span>`:''}</button>`; })()}
       ${next && clk.s==='idle'?`<button class="btn" style="margin-top:16px;max-width:100%" data-act="start" data-id="${esc(next.id)}">${ic('play')}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Focus on ${esc(next.name)}</span></button>`:''}</div></div>
       <div class="main"><div class="in">${composer('Add a task for today')}${sec('Overdue',late)}${sec('Today',rest)}
       ${all.length?'':`<div class="empty"><b>${done.length?'That’s everything for today':'A clear day'}</b>Type a task above. Try <code>Write report 4pm #Work ~2</code></div>`}
@@ -108,24 +125,37 @@ const VIEWS = {
       ${W&&!idle?`<div class="park"><form data-form="park" class="row"><input id="parkin" aria-label="Distraction" placeholder="Something on your mind? Park it" autocomplete="off"><button class="btn line">Park</button></form>${clk.notes?.length?`<ul class="sm" style="margin:10px 0 0;padding-left:20px">${clk.notes.map((n,i) => `<li>${esc(n)} <button class="mut" style="text-decoration:underline;padding:4px 6px" data-act="toinbox" data-id="${i}">Make it a task</button></li>`).join('')}</ul>`:''}</div>`:''}</div></div></div>
       <div class="main"><div class="in"><div class="sec"><h2>Today’s sessions</h2><span class="mut sm">${f.length?Fmt.mins(f.reduce((n,x) => n+x.min,0)):''}</span></div>${f.map(x => `<div class="log"><span class="mut sm">${x.time?esc(Fmt.time(x.time)):''}</span><span style="overflow-wrap:anywhere">${esc(S.tasks[x.tid]?.name||x.tn||'No task')}${x.notes?.length?`<br><span class="mut sm">Parked: ${esc(x.notes.join(', '))}</span>`:''}</span><span class="sm">${Fmt.mins(x.min)}</span><button class="icon mut" data-act="fdel" data-id="${esc(x.id)}" aria-label="Delete this session">${ic('x')}</button></div>`).join('')||'<p class="empty">Your sessions will be listed here.</p>'}</div></div>`;
   },
+  rewards() {
+    const x = Rewards.totals(S), k = Rewards.streak(S), w = Rewards.week(S), num = n => n.toLocaleString('en-GB'), all = list('rewards'), prizes = all.filter(r => r.kind==='reward').sort((a,b) => a.beats-b.beats), log = all.filter(r => r.kind==='claimed').sort((a,b) => (b.at||0)-(a.at||0)), at = w ? Rewards.progress(S,w) : 0, unit = w?.k==='min' ? Fmt.mins : String, left = Dates.gap(today(),Dates.add(Rewards.monday(today()),6));
+    return `<div class="band"><div class="in"><p class="mut">Level ${x.level+1} of 8</p><h1>${x.name}</h1><div class="ladder" role="img" aria-label="Level ${x.level+1} of 8">${Rewards.LEVELS.map((_,i) => `<i class="${i<x.level?'got':i===x.level?'now':''}" style="height:${22+i*11}%"></i>`).join('')}</div>
+      ${x.next?`<div class="bar"><i style="width:${100*x.part}%"></i></div><p class="mut sm" style="margin-top:6px">${num(x.need)} beats to ${x.next}</p>`:''}
+      <div class="stats"><div><span class="num">${num(x.left)}</span><span class="sm mut">beats to spend</span></div><div><span class="num">${k.days}</span><span class="sm mut">day streak</span></div><div><span class="num">${num(x.earned)}</span><span class="sm mut">earned in all</span></div></div>
+      <p class="sm mut" style="margin-top:12px">${k.today?'Today is counted.':k.days?'One full session today keeps your streak going.':'Finish a full session to start a streak.'} ${k.rest?'Your rest day this week is still free.':'You’ve used this week’s rest day.'}</p></div></div>
+      <div class="main"><div class="in">${w?`<div class="chal"><p class="sm mut">This week’s challenge</p><b>${esc(w.name)}</b><div class="bar"><i style="width:${w.n?100*at/w.n:0}%"></i></div><p class="sm">${w.kind==='earned'?`Done, +${w.beats} beats`:`${esc(unit(at))} of ${esc(unit(w.n))}. ${left?`${left} day${left>1?'s':''} left`:'Last day'}, ${w.beats} beats`}</p></div>`:''}
+      <div class="sec"><h2>Your rewards</h2></div>${prizes.map(r => { const ok = x.left>=r.beats; return `<div class="prize"><button data-act="rform" data-id="${esc(r.id)}"><span class="nm">${esc(r.name)}</span><span class="mut sm">${num(r.beats)} beats${ok?'':`, ${num(r.beats-x.left)} to go`}</span></button><button class="btn ${ok?'':'alt'}" data-act="claim" data-id="${esc(r.id)}" ${ok?'':'disabled'} aria-label="Claim ${esc(r.name)}">Claim</button>${ok?'':`<div class="bar"><i style="width:${Math.max(0,100*x.left/r.beats)}%"></i></div>`}</div>`; }).join('')||'<p class="empty">Add something you’d enjoy.</p>'}
+      <button class="btn alt" style="margin-top:14px" data-act="rnew">${ic('plus')}Add a reward</button>
+      <div class="sec" style="margin-top:32px"><h2>Badges</h2><span class="mut sm">${all.filter(r => r.kind==='badge').length} of ${Rewards.BADGES.length}</span></div><div class="badges">${Rewards.BADGES.map(([id,n,how,f,max]) => { const b = S.rewards['badge-'+id]; return `<div class="badge ${b?'got':''}"><b>${n}</b><span class="sm">${b?`${how}. ${b.d?esc(Fmt.day(b.d)):''}`:how+(max>1?`. ${Math.min(max,f(S))} of ${max}`:'')}</span></div>`; }).join('')}</div>
+      ${log.length?`<details><summary>Claimed (${log.length})</summary>${log.slice(0,50).map(r => `<div class="log" style="grid-template-columns:minmax(0,1fr) auto auto 44px"><span style="overflow-wrap:anywhere">${esc(r.name)}</span><span class="mut sm">${r.d?esc(Fmt.day(r.d)):''}</span><span class="sm">${num(r.beats)}</span><button class="icon mut" data-act="unclaim" data-id="${esc(r.id)}" aria-label="Give back ${esc(r.name)}">${ic('x')}</button></div>`).join('')}</details>`:''}
+      <details><summary>How beats work</summary><ul style="margin:0;padding-left:20px"><li>1 for each focused minute</li><li>5 for a finished task, or 10 if it’s high priority</li><li>5 more if it’s done by its due date</li><li>${Rewards.GOAL} for reaching your daily focus goal</li><li>${Rewards.MILE} for a milestone, ${Rewards.WEEK} for the weekly challenge</li></ul><p class="mut" style="margin-top:8px">Levels go by everything you’ve ever earned, so spending never lowers yours. One missed day a week, Monday to Sunday, is a rest day and won’t break your streak.</p></details></div></div>`;
+  },
   setup() {
     const n = (k,l,u,min,max) => `<div class="set"><span>${l}</span><span class="step"><button class="icon" data-act="set" data-id="${k}" data-by="-1" data-min="${min}" aria-label="Less: ${l}">−</button><span class="num">${esc(S.settings[k])}</span><button class="icon" data-act="set" data-id="${k}" data-by="1" data-max="${max}" aria-label="More: ${l}">+</button><span class="mut sm" style="width:58px">${u}</span></span></div>`, b = (k,l) => `<div class="set"><span>${l}</span><button class="chip" data-act="flip" data-id="${k}" aria-pressed="${S.settings[k]==='Yes'}">${S.settings[k]==='Yes'?'On':'Off'}</button></div>`;
-    return `<div class="band"><div class="in row"><h1 class="grow">Settings</h1><claude-share style="--claude-color:#fbe7e3"></claude-share></div></div><div class="main"><div class="in"><div class="sec"><h2>Focus</h2></div>${n('focus','Focus length','minutes',5,180)}${n('short','Short break','minutes',1,60)}${n('long','Long break','minutes',1,90)}${n('every','Long break after','sessions',2,12)}${n('goal','Daily goal','sessions',1,16)}${b('autoBreak','Start breaks by themselves')}${b('autoFocus','Start focus after a break')}${b('chime','Sound at the end')}${b('tick','Ticking sound')}
+    return `<div class="band"><div class="in row"><h1 class="grow">Settings</h1><claude-share style="--claude-color:#fbe7e3"></claude-share></div></div><div class="main"><div class="in"><div class="sec"><h2>Focus</h2></div>${n('focus','Focus length','minutes',5,180)}${n('short','Short break','minutes',1,60)}${n('long','Long break','minutes',1,90)}${n('every','Long break after','sessions',2,12)}${n('goal','Daily goal','sessions',1,16)}${b('autoBreak','Start breaks by themselves')}${b('autoFocus','Start focus after a break')}${b('chime','Sound at the end')}${b('tick','Ticking sound')}${b('party','Celebrations')}
       <p class="mut sm" style="margin-top:10px">The timer stays right if you close Tempo, but the end sound may not play while your phone is locked.</p>
       <div class="sec"><h2>Your Google Sheet</h2></div><p class="mut" style="margin-bottom:12px">Everything is stored here. You can edit it, and Tempo picks the changes up when you refresh. Leave the grey columns alone.</p><div class="row wrap">${Store.url?`<a class="btn" target="_blank" rel="noopener" href="${esc(Store.url)}">Open the sheet</a>`:''}<button class="btn alt" data-act="refresh">Refresh</button><button class="btn alt" data-act="schoose">Use another sheet</button></div><p class="mut sm" id="saved" style="margin-top:10px"></p>
       <div class="sec"><h2>Quick add</h2></div><p>Type it all in one line: <code>Fix login tomorrow 5pm #Website !high ~3 @bug</code></p><ul style="padding-left:20px;margin:10px 0"><li><b>#</b> picks a project, or makes a new one</li><li><b>!high</b>, <b>!med</b> or <b>!low</b> sets the priority</li><li><b>~3</b> plans 3 focus sessions</li><li><b>@bug</b> adds a tag</li><li><b>every day</b>, <b>weekdays</b>, <b>every monday</b> or <b>monthly</b> repeats it</li></ul><p class="mut">If Tempo reads a word wrongly, tap its label to keep it as text.</p>
-      <div class="sec"><h2>Keyboard</h2></div><p><kbd>N</kbd> new task &nbsp; <kbd>/</kbd> search &nbsp; <kbd>1</kbd> to <kbd>4</kbd> switch screens &nbsp; <kbd>Space</kbd> start or pause on Focus</p></div></div>`;
+      <div class="sec"><h2>Keyboard</h2></div><p><kbd>N</kbd> new task &nbsp; <kbd>/</kbd> search &nbsp; <kbd>1</kbd> to <kbd>5</kbd> switch screens &nbsp; <kbd>Space</kbd> start or pause on Focus</p></div></div>`;
   }
 };
 function render() {
   if (!ready) return; const a = document.activeElement, id = $('view').contains(a) && a.id, sel = id && a.selectionStart, hold = ['mname','mdue','parkin'].map(k => [k,$(k)?.value]).filter(x => x[1]);
   if ($('new')) U.draft = $('new').value; $('view').innerHTML = VIEWS[U.view](); chips(); for (const [k,v] of hold) if ($(k)) $(k).value = v; $('dn')?.addEventListener('toggle',e => U.dn = e.target.open);
   if (id && $(id)) { $(id).focus({preventScroll:true}); try { $(id).setSelectionRange(sel,sel); } catch {} }
-  const cur = U.view==='project'?'projects':U.view; $('nav').hidden = false; $('nav').innerHTML = '<b>Tempo</b>'+[['today','Today'],['tasks','Tasks'],['projects','Projects'],['focus','Focus']].map(([k,l]) => `<button data-act="go" data-id="${k}"${cur===k?' aria-current="page"':''}>${ic(k)}${l}</button>`).join('')+(innerWidth>=900?`<button data-act="go" data-id="setup" style="margin-top:auto"${cur==='setup'?' aria-current="page"':''}>${ic('setup')}Settings</button>`:'');
+  const cur = U.view==='project'?'projects':U.view; $('nav').hidden = false; $('nav').innerHTML = '<b>Tempo</b>'+[['today','Today'],['tasks','Tasks'],['projects','Projects'],['focus','Focus'],['rewards','Rewards']].map(([k,l]) => `<button data-act="go" data-id="${k}"${cur===k?' aria-current="page"':''}>${ic(k)}${l}</button>`).join('')+(innerWidth>=900?`<button data-act="go" data-id="setup" style="margin-top:auto"${cur==='setup'?' aria-current="page"':''}>${ic('setup')}Settings</button>`:'');
   shown = ''; paint(); saved();
 }
 function go(v,pid) { if ($('new')) { U.draft = ''; $('new').value = ''; } U.keep.clear(); U.view = v; U.pid = pid || null; U.dn = false; U.more = false; render(); scrollTo(0,0); const h = v==='project'?'p-'+pid:v; if (location.hash.slice(1)!==h) try { location.hash = h; } catch {} }
-function route() { const h = location.hash.slice(1); if (h.startsWith('p-')) { if (P(h.slice(2))) { if (U.pid!==h.slice(2)) go('project',h.slice(2)); } } else if (['today','tasks','projects','focus','setup'].includes(h) && U.view!==h) go(h); }
+function route() { const h = location.hash.slice(1); if (h.startsWith('p-')) { if (P(h.slice(2))) { if (U.pid!==h.slice(2)) go('project',h.slice(2)); } } else if (['today','tasks','projects','focus','rewards','setup'].includes(h) && U.view!==h) go(h); }
 
 /* ---------- toast and dialogs ---------- */
 let toastT, undoFn; function toast(msg,undo,ms) { undoFn = undo; const el = $('toast'); el.innerHTML = `<span>${esc(msg)}</span>${undo?'<button data-act="undo">Undo</button>':''}`; el.hidden = false; const d = $('dlg'); (d.open?d:document.body).append(el); clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true,ms || (undo?6500:3200)); }
@@ -150,6 +180,8 @@ function drawForm() {
     d.innerHTML = dlgHead(f.fresh?'New project':'Edit project')+`<div class="db"><label><span>Name</span><input id="f-name" data-f="name" value="${esc(v.name)}" autocomplete="off"></label><label><span>Goal</span><textarea id="f-goal" data-f="goal" placeholder="What does finished look like?">${esc(v.goal)}</textarea></label><label><span>Deadline</span><input id="f-due" type="date" data-f="due" value="${esc(v.due)}"></label>
     <div><span class="lab">Colour</span><div class="seg">${Object.entries(COLORS).map(([k,c]) => `<button class="sw" style="background:${c}" data-act="f" data-k="color" data-id="${k}" aria-label="${k}" aria-pressed="${v.color===k}"></button>`).join('')}</div></div>${f.fresh?'':`<div><span class="lab">Status</span>${seg('st',Object.entries(PST),v.st)}</div>`}
     <div class="row wrap"><button class="btn" data-act="${f.fresh?'pcreate':'close'}">${f.fresh?'Create project':'Save'}</button>${f.fresh?'':'<button class="btn alt" style="margin-left:auto;color:var(--hot)" data-act="pdelete">Delete</button>'}</div></div>`;
+  } else if (f.kind==='reward') {
+    d.innerHTML = dlgHead(f.fresh?'New reward':'Edit reward')+`<div class="db"><label><span>Reward</span><input id="f-name" data-f="name" value="${esc(v.name)}" placeholder="Such as A long walk" autocomplete="off"></label><label><span>Price in beats</span><input id="f-beats" data-f="beats" type="number" inputmode="numeric" min="1" value="${esc(v.beats||'')}"></label><p class="mut sm">A full day at your focus goal earns about ${S.settings.focus*S.settings.goal+Rewards.GOAL+20} beats.</p><div class="row wrap"><button class="btn" data-act="rsave">${f.fresh?'Add reward':'Save'}</button>${f.fresh?'':'<button class="btn alt" style="margin-left:auto;color:var(--hot)" data-act="rdelete">Delete</button>'}</div></div>`;
   } else d.innerHTML = dlgHead('Focus on')+`<div class="db" style="gap:0"><button class="btn alt" style="justify-self:start;margin-bottom:8px" data-act="pickt" data-id="">No task</button>${[...open()].sort((a,b) => isToday(b)-isToday(a)||order(a,b)).slice(0,60).map(t => `<button style="padding:12px 0;border-bottom:1px solid var(--line)" data-act="pickt" data-id="${esc(t.id)}"><span style="font-weight:500;overflow-wrap:anywhere">${esc(t.name)}</span><span class="meta">${t.pid?`<span><i class="dot" style="background:${col(P(t.pid))}"></i>${esc(P(t.pid)?.name)}</span>`:''}${isToday(t)?'<span>Today</span>':''}</span></button>`).join('')||'<p class="empty">No open tasks yet.</p>'}</div>`;
   if (!d.open) d.showModal(); d.scrollTop = top;
 }
@@ -177,9 +209,9 @@ function record(full) { if (clk.mode!=='focus' || !clk.id) return 0; const min =
   apply([['focus',clk.id,{id:clk.id,d:Dates.str(d),time:`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`,min,tid:t?.id||'',tn:t?.name||'',pid:p?.id||'',pn:p?.name||'',full:!!full,notes:clk.notes||[],len:Math.round(clk.len/6e4)}]]); return min; }
 const restAfter = () => { const n = day(today()).filter(f => f.full).length; return n && n % S.settings.every===0 ? 'long' : 'short'; };
 function ended() {                          // the clock reached zero, just now or while Tempo was closed
-  const ago = Date.now()-clk.end, W = clk.mode==='focus', tid = clk.tid, name = S.tasks[tid]?.name; if (W) record(true);
+  const ago = Date.now()-clk.end, W = clk.mode==='focus', tid = clk.tid, name = S.tasks[tid]?.name, got = W ? record(true) : 0;
   const next = W ? restAfter() : 'focus', auto = ago < 6e4 && S.settings[W?'autoBreak':'autoFocus']==='Yes'; idle(next,{tid}); if (auto) start(next,tid);
-  if (ago < 6e4) chime(W); toast(W ? `Session done${name?`: ${name}`:''}. ${ago < 6e4?(auto?'Break started':'Time for a break'):'It finished while you were away'}` : ago < 6e4 ? 'Break over' : 'Your break has ended',null,7000); render();
+  if (ago < 6e4) chime(W); toast(W ? `Session done${name?`: ${name}`:''}, +${got} beats. ${ago < 6e4?(auto?'Break started':'Time for a break'):'It finished while you were away'}` : ago < 6e4 ? 'Break over' : 'Your break has ended',null,7000); render();
 }
 function sound(at,freq,dur,vol) { const o = audio.createOscillator(), g = audio.createGain(); o.type = 'triangle'; o.frequency.value = freq; g.gain.setValueAtTime(vol,at); g.gain.exponentialRampToValueAtTime(.0001,at+dur); o.connect(g).connect(audio.destination); o.start(at); o.stop(at+dur); }
 function wake() { try { audio ??= new (window.AudioContext||window.webkitAudioContext)(); audio.resume().catch(() => {}); } catch {} }
@@ -194,15 +226,15 @@ function paint() {
 let dayNow = today();
 setInterval(() => {
   if (!ready || !live) return; if (clk.s==='run') { if (Date.now() >= clk.end) return ended(); const s = Math.floor(clk.end/1000-Date.now()/1000); if (s!==lastTick) { lastTick = s; if (S.settings.tick==='Yes' && clk.mode==='focus' && audio && !document.hidden) try { sound(audio.currentTime,s%2?1500:1150,.035,.12); } catch {} } }
-  paint(); if (dayNow!==today()) { dayNow = today(); if (!U.form) render(); }
+  paint(); if (dayNow!==today()) { dayNow = today(); reckon(); if (!U.form) render(); }
 },250);
 document.addEventListener('visibilitychange',() => { if (!document.hidden) { shown = ''; if (ready && live && clk.s==='run' && Date.now() >= clk.end) ended(); else paint(); } });
 
 /* ---------- store hooks and the first screens ---------- */
 const ACTS = {retry:['Try again','sretry'],signin:['Sign in with Google','signin'],choose:['Use another sheet','schoose']};
-function takeData(d) { S = {projects:d.projects,tasks:d.tasks,focus:d.focus,miles:d.miles,settings:{...DEF,...d.settings}}; if (clk.s==='idle') { clk.len = clk.left = minutes(clk.mode); } const first = !ready; ready = true; if (first) route(); render(); }
+function takeData(d) { S = {projects:d.projects,tasks:d.tasks,focus:d.focus,miles:d.miles,rewards:d.rewards||{},older:d.older||0,settings:{...DEF,...d.settings}}; if (clk.s==='idle') { clk.len = clk.left = minutes(clk.mode); } const first = !ready; ready = true; if (first) route(); render(); }
 function saved() { const el = $('saved'); if (!el) return; const st = Store.st, e = st.error||st.saveError; el.textContent = navigator.onLine===false ? 'Offline. Changes are kept in this browser until you’re back.' : e ? e.title : st.saving||st.pending ? 'Saving…' : st.loadedAt ? 'All changes saved' : ''; }
-let gateKey = '', slowT = 0;
+let gateKey = '', slowT = 0, seen = 0;
 function status(st) {
   const e = st.error, g = !['ready','boot'].includes(st.phase) && !(st.phase==='loading' && ready), key = st.phase+st.step+(e?.code||'')+st.replace;
   if (g || !ready) {
@@ -219,6 +251,7 @@ function status(st) {
     if ($('gbar')) $('gbar').style.width = st.progress*100+'%'; return;
   }
   clearTimeout(slowT); if (gateKey) { gateKey = ''; render(); }
+  if (st.loadedAt && st.loadedAt!==seen) { seen = st.loadedAt; reckon(); render(); }
   const off = navigator.onLine===false, x = e||st.saveError, n = st.pending, wait = n?`${n} change${n>1?'s':''} waiting to save.`:'', m = off ? ['You’re offline. '+(n?`${n} change${n>1?'s':''} will save when you’re back.`:'You can keep working.')] : x ? [`${x.title}. ${wait}`,ACTS[x.act]] : !st.loadedAt ? ['Showing your last saved copy while Tempo catches up'] : null;
   $('strip').hidden = !m; if (m) $('strip').innerHTML = `<span>${esc(m[0])}</span>${m[1]?`<button data-act="${m[1][1]}">${m[1][0]}</button>`:''}`; saved();
 }
@@ -236,19 +269,24 @@ const A = {
   plan:id => commit([['tasks',id,{...S.tasks[id],plan:today()}]],'Added to today'), filter:id => { U.filter = id; U.more = false; render(); }, more:() => { U.more = true; render(); },
   keep:id => { U.keep.add(id); chips(); $('new').focus(); }, usep:id => { const i = $('new'); i.value = i.value.replace(/#[^\s]*$/,'#'+id+' '); chips(); i.focus(); },
   newproj:() => { form('project',newProject(''),true); $('f-name').focus(); }, editproj:() => form('project',P(U.pid)), pcreate:() => { readForm(); const v = U.form.v; if (saveProject(v,true)) { closeForm(false); go('project',v.id); } },
-  pdelete:() => { const id = U.form.v.id, p = P(id); closeForm(false); const c = [['projects',id,null]]; for (const t of ['tasks','miles']) for (const x of list(t)) if (x.pid===id) c.push([t,x.id,t==='miles'?null:{...x,pid:''}]); U.view = 'projects'; U.pid = null; const keep = c.filter(x => x[0]!=='projects').concat(c.filter(x => x[0]==='projects')); commit(keep,`Deleted ${p.name}. Its tasks were kept`); go('projects'); },
-  mdone:id => commit([['miles',id,{...S.miles[id],done:!S.miles[id].done}]],S.miles[id].done?'Milestone reopened':'Milestone reached'), mdel:id => commit([['miles',id,null]],'Milestone deleted'), fdel:id => commit([['focus',id,null]],'Session deleted'),
+  pdelete:() => { const id = U.form.v.id, p = P(id); closeForm(false); const c = [['projects',id,null]]; for (const t of ['tasks','miles']) for (const x of list(t)) if (x.pid===id) { c.push([t,x.id,t==='miles'?null:{...x,pid:''}]); if (t==='miles') c.push(...keepBeats(t,x.id)); } U.view = 'projects'; U.pid = null; const keep = c.filter(x => x[0]!=='projects').concat(c.filter(x => x[0]==='projects')); commit(keep,`Deleted ${p.name}. Its tasks were kept`); go('projects'); },
+  mdone:id => commit([['miles',id,{...S.miles[id],done:!S.miles[id].done}]],S.miles[id].done?'Milestone reopened':`Milestone reached, +${Rewards.MILE} beats`), mdel:id => commit([['miles',id,null],...keepBeats('miles',id)],'Milestone deleted'), fdel:id => commit([['focus',id,null]],'Session deleted'),
   close:() => closeForm(), f:(id,el) => { readForm(); U.form.v[el.dataset.k] = el.dataset.k==='pri' ? +id : id; drawForm(); }, fest:(_,el) => { readForm(); const v = U.form.v; v.est = Math.min(20,Math.max(0,(v.est||0)+ +el.dataset.by)); drawForm(); },
   subt:id => { readForm(); const s = U.form.v.subs[id]; s.d = s.d?0:1; drawForm(); }, subx:id => { readForm(); U.form.v.subs.splice(id,1); drawForm(); },
-  fdelete:() => { const id = U.form.v.id; closeForm(false); commit([['tasks',id,null]],'Task deleted'); }, fstart:() => { const id = U.form.v.id; closeForm(); if (S.tasks[id]?.st!=='done') A.start(id); },
+  fdelete:() => { const id = U.form.v.id; closeForm(false); commit([['tasks',id,null],...keepBeats('tasks',id)],'Task deleted'); }, fstart:() => { const id = U.form.v.id; closeForm(); if (S.tasks[id]?.st!=='done') A.start(id); },
   start:id => { wake(); if (clk.s!=='idle' && clk.mode==='focus') { if (clk.tid!==id) { setClock({tid:id}); toast('Switched the running session to this task'); } } else start('focus',id,minutes('focus')); go('focus'); },
   run:() => { wake(); start(clk.mode); render(); }, pause:() => { setClock({s:'pause',left:leftMs()}); render(); }, resume:() => { wake(); setClock({s:'run',end:Date.now()+clk.left}); render(); }, more5:() => { wind(5); render(); }, less:() => { wind(-5); render(); },
-  stop:() => { const W = clk.mode==='focus', m = W ? record(false) : 0, tid = clk.tid; idle(W && m ? restAfter() : 'focus',{tid}); toast(W ? m ? `Logged ${Fmt.mins(m)}` : 'Stopped. Under a minute isn’t logged' : 'Break skipped'); render(); },
+  stop:() => { const W = clk.mode==='focus', m = W ? record(false) : 0, tid = clk.tid; idle(W && m ? restAfter() : 'focus',{tid}); toast(W ? m ? `Logged ${Fmt.mins(m)}, +${m} beats` : 'Stopped. Under a minute isn’t logged' : 'Break skipped'); render(); },
   mode:id => { if (id===clk.mode) return; if (clk.s!=='idle') { const m = record(false); if (m) toast(`Logged ${Fmt.mins(m)}`); } idle(id,{tid:clk.tid}); render(); },
   choose:() => { U.form = {kind:'pick',v:{}}; drawForm(); }, pickt:id => { closeForm(false); setClock({tid:id}); render(); },
   toinbox:i => { const n = clk.notes[i]; if (!n) return; setClock({notes:clk.notes.filter((_,j) => j!=i)}); const t = newTask({name:n}); commit([['tasks',t.id,t]],'Added to Inbox'); },
   set:(k,el) => { const big = ['focus'].includes(k)?5:1, lo = +el.dataset.min||1, hi = +el.dataset.max||999; saveSettings({[k]:Math.min(hi,Math.max(lo,S.settings[k]+big*el.dataset.by))}); }, flip:k => { wake(); saveSettings({[k]:S.settings[k]==='Yes'?'No':'Yes'}); },
   refresh:async () => { toast('Refreshing…'); if (Store.st.pending) await Store.flush(); await Store.open(); if (!Store.st.error) toast('Up to date with your sheet'); },
+  joy:() => { clearTimeout(joyT); $('party').hidden = true; if (joys.length) setTimeout(celebrate,150); },
+  rnew:() => { form('reward',{id:Store.newId(),name:'',beats:100,kind:'reward',d:''},true); $('f-name').focus(); }, rform:id => S.rewards[id] && form('reward',S.rewards[id]),
+  rsave:() => { readForm(); const v = U.form.v; v.name = v.name.trim(); v.beats = Math.min(1e6,Math.round(+v.beats)); if (!v.name) return toast('Give the reward a name'); if (!(v.beats>0)) return toast('Set a price of at least 1 beat'); const fresh = U.form.fresh; closeForm(false); commit([['rewards',v.id,v]],fresh?'Reward added':'Saved'); },
+  rdelete:() => { const id = U.form.v.id; closeForm(false); commit([['rewards',id,null]],'Reward deleted'); },
+  claim:id => { const r = S.rewards[id]; if (!r || Rewards.totals(S).left<r.beats) return; const c = {id:Store.newId(),name:r.name,beats:r.beats,kind:'claimed',d:today(),at:Date.now()}; commit([['rewards',c.id,c]],`Enjoy it: ${r.name}`); }, unclaim:id => commit([['rewards',id,null]],'Given back'),
   signin:() => Store.signIn(), screate:() => Store.create(), schoose:() => { ready = false; Store.choose(); }, skeep:() => Store.keep(), sretry:() => Store.retry(), reload:() => location.reload()
 };
 function saveSettings(p) { S.settings = {...S.settings,...p}; Store.put('meta','settings',S.settings); if (clk.s==='idle') { const l = minutes(clk.mode); setClock({len:l,left:l}); } render(); }
@@ -258,7 +296,7 @@ document.addEventListener('input',e => { if (e.target.id==='new') { U.draft = e.
 document.addEventListener('change',e => { if (e.target.id==='f-due' && U.form?.kind==='task') { readForm(); drawForm(); } });
 $('dlg').addEventListener('cancel',e => { e.preventDefault(); closeForm(); });
 document.addEventListener('keydown',e => { if (!ready || U.form || gateKey || e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; const k = e.key.toLowerCase();
-  if (k==='n') { e.preventDefault(); if (!$('new')) go('today'); $('new').focus(); } else if (k==='/') { e.preventDefault(); if (U.view!=='tasks') go('tasks'); $('q').focus(); } else if ('1234'.includes(k)) go(['today','tasks','projects','focus'][k-1]); else if (k===' ' && U.view==='focus' && !e.target.closest('button,a,summary')) { e.preventDefault(); A[{idle:'run',run:'pause',pause:'resume'}[clk.s]](); } });
+  if (k==='n') { e.preventDefault(); if (!$('new')) go('today'); $('new').focus(); } else if (k==='/') { e.preventDefault(); if (U.view!=='tasks') go('tasks'); $('q').focus(); } else if ('12345'.includes(k)) go(['today','tasks','projects','focus','rewards'][k-1]); else if (k===' ' && U.view==='focus' && !e.target.closest('button,a,summary')) { e.preventDefault(); A[{idle:'run',run:'pause',pause:'resume'}[clk.s]](); } });
 addEventListener('hashchange',() => ready && route());
 
 /* ---------- start ---------- */

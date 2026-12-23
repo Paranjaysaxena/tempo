@@ -16,6 +16,7 @@ The timer is plain browser code. It never calls Claude and uses no tokens.
 | `index.html` | Page structure and styles |
 | `app.js` | Screens, task editing and the focus timer |
 | `parse.js` | Reads quick-add lines and handles dates |
+| `rewards.js` | Beats, levels, streaks, challenges and badges |
 | `store.js` | The only file that reads and writes the Google Sheet |
 | `sheet-template.json` | The template each sheet is made from. Rebuild it with `node tools/make-template.js` |
 | `site-config.json` | Google sign-in id for a public website |
@@ -43,13 +44,29 @@ The timer is plain browser code. It never calls Claude and uses no tokens.
 | Tasks | One row per task |
 | Focus log | One row per focus session |
 | Milestones | Dates to reach in each project |
+| Rewards | Your rewards and prices, what you've claimed, bonuses and badges |
 | Settings | Timer lengths, daily goal and sounds |
 
 You can edit any of it by hand, or add a task row with just a name. Tempo fills in the rest. Leave the grey columns alone.
 
+## Rewards
+
+| Action | Beats |
+| --- | --- |
+| Each focused minute | 1 |
+| Finish a task | 5, or 10 if high priority |
+| Finish it by its due date | 5 more |
+| Reach the daily focus goal | 30 |
+| Reach a milestone | 50 |
+| Finish the weekly challenge | 100 |
+
+Spend beats on rewards you set yourself. Levels go by everything ever earned, so spending never lowers them. One missed day a week is a rest day and doesn't break a streak. Streaks are counted from the last 130 days of sessions.
+
+Sheets made before rewards existed are upgraded the next time they are opened. The upgrade only adds a tab and a setting.
+
 ## Plan
 
-1. **Done:** sheet sync, tasks, projects, milestones, repeats, Today and the focus timer
+1. **Done:** sheet sync, tasks, projects, milestones, repeats, Today, the focus timer and rewards
 2. Board and timeline views, and "blocked by"
 3. Insights and AI planning
 

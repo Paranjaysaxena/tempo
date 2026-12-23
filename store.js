@@ -14,8 +14,8 @@ const Store = (() => {
   const low = s => String(s ?? '').trim().toLowerCase(), newId = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const localDay = (t=Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
   // Settings tab, in row order from row 3: key, label, default, what it does
-  const SETTINGS = [['focus','Focus length',25,'Minutes'],['short','Short break',5,'Minutes'],['long','Long break',15,'Minutes'],['every','Long break after',4,'Focus sessions'],['goal','Daily goal',8,'Focus sessions'],['autoBreak','Start breaks by themselves','Yes','Yes or No'],['autoFocus','Start focus after a break','No','Yes or No'],['chime','Sound at the end','Yes','Yes or No'],['tick','Ticking sound','No','Yes or No']];
-  const TABLES = ['projects','tasks','focus','miles'];
+  const SETTINGS = [['focus','Focus length',25,'Minutes'],['short','Short break',5,'Minutes'],['long','Long break',15,'Minutes'],['every','Long break after',4,'Focus sessions'],['goal','Daily goal',8,'Focus sessions'],['autoBreak','Start breaks by themselves','Yes','Yes or No'],['autoFocus','Start focus after a break','No','Yes or No'],['chime','Sound at the end','Yes','Yes or No'],['tick','Ticking sound','No','Yes or No'],['party','Celebrations','Yes','Yes or No']];
+  const TABLES = ['projects','tasks','focus','miles','rewards'], RKIND = {reward:'Reward',claimed:'Claimed',earned:'Earned',challenge:'Challenge',badge:'Badge'};
 
   /* Each table: tab, sheetId, last column the app writes, column holding the id, and how a row is written.
      Columns after the last one are formulas the sheet works out itself.
@@ -24,7 +24,8 @@ const Store = (() => {
     projects:{tab:'Projects',gid:1,end:'G',id:'F',row:p => [TEXT(p.name),PSTATUS[p.st]||'Active',p.due||'',p.color||'',TEXT(p.goal),TEXT(p.id),TEXT(JSON.stringify({at:p.at||0,...(p.o!=null?{o:p.o}:{})}))]},
     tasks:{tab:'Tasks',gid:2,end:'O',id:'N',row:t => [TEXT(t.name),STATUS[t.st]||'To do',TEXT(t.pn),t.due||'',t.time||'',PRIO[t.pri]||'',t.est||'',TEXT((t.tags||[]).join(', ')),TEXT(t.notes),t.plan||'',REPEAT[t.rep]||'',t.done||'',t.d||'',TEXT(t.id),TEXT(JSON.stringify({p:t.pid||'',pn:t.pn||'',at:t.at||0,...(t.subs?.length?{s:t.subs}:{}),...(t.o!=null?{o:t.o}:{})}))]},
     focus:{tab:'Focus log',gid:3,end:'K',id:'H',row:f => [f.d,f.time,f.min,TEXT(f.tn),TEXT(f.pn),f.full?'Completed':'Stopped early',TEXT((f.notes||[]).join('; ')),TEXT(f.id),TEXT(f.tid),TEXT(f.pid),TEXT(JSON.stringify({n:f.notes||[],len:f.len}))]},
-    miles:{tab:'Milestones',gid:4,end:'F',id:'E',row:m => [TEXT(m.name),TEXT(m.pn),m.due||'',m.done?'Yes':'No',TEXT(m.id),TEXT(JSON.stringify({p:m.pid||'',pn:m.pn||''}))]}
+    miles:{tab:'Milestones',gid:4,end:'F',id:'E',row:m => [TEXT(m.name),TEXT(m.pn),m.due||'',m.done?'Yes':'No',TEXT(m.id),TEXT(JSON.stringify({p:m.pid||'',pn:m.pn||''}))]},
+    rewards:{tab:'Rewards',gid:6,end:'F',id:'E',row:r => [TEXT(r.name),r.beats||0,RKIND[r.kind]||'Reward',r.d||'',TEXT(r.id),TEXT(JSON.stringify({...(r.k?{k:r.k}:{}),...(r.n?{n:r.n}:{}),...(r.at?{at:r.at}:{})}))]}
   };
 
   /* ---------- the two connections ---------- */
@@ -66,7 +67,7 @@ const Store = (() => {
   let io = null, ptr = null, timerDoc = null, hooks = {}, out = null, timer = 0, tries = 0, flushing = false, loading = false;
   const tell = p => { Object.assign(st,p); st.pending = out ? Object.values(out).reduce((n,t) => n + Object.keys(t).length,0) : 0; hooks.status?.(st); };
   const ls = {get:k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },set:(k,v) => { try { localStorage.setItem(k,JSON.stringify(v)); return true; } catch { return false; } },del:k => { try { localStorage.removeItem(k); } catch {} }};
-  const emptyOut = () => ({projects:{},tasks:{},focus:{},miles:{},meta:{}}), keepOut = () => ls.set('tempo-out-'+(st.id||'new'),out);
+  const emptyOut = () => ({projects:{},tasks:{},focus:{},miles:{},rewards:{},meta:{}}), keepOut = () => ls.set('tempo-out-'+(st.id||'new'),out);
   out = {...emptyOut(),...(ls.get('tempo-out-new')||{})};
 
   function explain(e) {
@@ -119,6 +120,13 @@ const Store = (() => {
     let i = 0; for (const v of tpl.values) { tell({progress:.45+.45*i++/tpl.values.length,step:`Setting up ${v.range.split('!')[0].replace(/'/g,'')}`}); await io.set(id,v.range,v.values); }
     tell({progress:.95,step:'Finishing up'}); const now = hooks.settings(); await io.set(id,`Settings!A2:C${SETTINGS.length+2}`,[['Tempo version',tpl.version,'Used by Tempo. Please leave it'],...SETTINGS.map(([k,l,d,w]) => [l,now[k] ?? d,w])]);
   }
+  // Adds what newer versions of Tempo need. It only adds tabs and rows, and is safe to run again
+  async function upgrade(id,from,now) {
+    const tpl = await template(); for (let v=from+1;v<=tpl.version;v++) { const u = tpl.upgrades?.[v]; if (!u) continue; tell({step:'Adding what’s new to your sheet'});
+      if (!(await io.tabs(id)).some(t => t.title === u.tab)) await io.batch(id,u.requests);
+      if (!(await io.get(id,`${u.tab}!A2:A3`)).length) for (const x of u.values) await io.set(id,x.range,x.values); }
+    await io.set(id,`Settings!A3:C${SETTINGS.length+2}`,SETTINGS.map(([k,l,d,w]) => [l,now[k] ?? d,w])); await io.set(id,'Settings!B2',[[tpl.version]]);
+  }
   async function useSheet(link) {
     const id = String(link).match(/\/d\/([\w-]{20,})/)?.[1] || String(link).trim().match(/^[\w-]{20,}$/)?.[0]; if (!id) throw fail('badlink');
     tell({phase:'loading',error:null,step:'Checking that sheet'}); try { const v = await io.get(id,'Settings!A1:B2').catch(e => { throw /parse range/i.test(e?.message) ? fail('nottempo') : e; }); if (v[1]?.[0] !== 'Tempo version') throw fail('nottempo'); st.cached = false; await ptr.set(id); st.replace = false; useCache(id); await load(); } catch (e) { crash(e); }
@@ -128,7 +136,7 @@ const Store = (() => {
   const keep = () => { st.replace = false; load(); };
 
   /* ---------- read ---------- */
-  const DAYS = 130, last = 'B'+(SETTINGS.length+2);
+  const VERSION = 2, DAYS = 130, last = 'B'+(SETTINGS.length+2);
   async function chunk(id,tab,end,a,b) { try { return await io.get(id,`'${tab}'!A${a}:${end}${b}`); } catch (e) { if (e?.code !== 'response_too_large' || b-a < 20) throw e; const m = (a+b)>>1, x = await chunk(id,tab,end,a,m); while (x.length < m-a+1) x.push([]); return x.concat(await chunk(id,tab,end,m+1,b)); } }
   async function readFocus(id) {
     const n = (await io.get(id,"'Focus log'!A2:A")).length, cut = localDay(Date.now()-DAYS*864e5), rows = [];
@@ -143,9 +151,11 @@ const Store = (() => {
     try {
       const set = await io.get(id,`Settings!A1:${last}`).catch(e => { if (/parse range/i.test(e?.message)) return []; throw e; });
       if (set[1]?.[0] !== 'Tempo version' || !set[1][1]) { if (set.length && set[1]?.[0] && set[1][0] !== 'Tempo version') throw fail('nottempo'); await build(id); loading = false; return load(); }
-      const [projects,tasks,focus,miles] = await Promise.all([readAll(id,'Projects','J'),readAll(id,'Tasks','P'),readFocus(id),readAll(id,'Milestones','F')]);
-      if (id !== st.id) return; const d = {settings:{},projects:{},tasks:{},focus:{},miles:{}}, fix = {projects:[],tasks:[],focus:[],miles:[]};
+      const d = {settings:{},projects:{},tasks:{},focus:{},miles:{},rewards:{}};
       SETTINGS.forEach(([k,,def],i) => { const v = set[i+2]?.[1]; d.settings[k] = typeof def === 'number' ? NUM(v) || def : v === 'Yes' || v === 'No' ? v : def; });
+      if (NUM(set[1][1]) < VERSION) await upgrade(id,NUM(set[1][1]),d.settings);
+      const [projects,tasks,focus,miles,rewards,total] = await Promise.all([readAll(id,'Projects','J'),readAll(id,'Tasks','P'),readFocus(id),readAll(id,'Milestones','F'),readAll(id,'Rewards','F'),io.get(id,'Rewards!G2:G2')]);
+      if (id !== st.id) return; const fix = {projects:[],tasks:[],focus:[],miles:[],rewards:[]};
       const free = (table,x) => x && !d[table][x] ? x : newId();           // a copied row keeps its text but gets its own id
       projects.forEach((r,i) => { if (!r[0]) return; const pid = free('projects',r[5]), x = json(r[6]); const p = d.projects[pid] = {id:pid,name:r[0],st:back(PSTATUS,r[1])||'active',due:day(r[2]),color:/^\w+$/.test(r[3]||'')?r[3]:'',goal:r[4]||'',at:x.at||0,...(x.o!=null?{o:x.o}:{}),all:NUM(r[9])}; if (pid !== r[5]) fix.projects.push([i+2,p]); });
       const byName = {}; for (const p of Object.values(d.projects)) byName[low(p.name)] ??= p;
@@ -159,6 +169,8 @@ const Store = (() => {
       const seen = {};
       for (const [row,r] of focus) { if (!day(r[0]) || !NUM(r[2]) || r[7] && seen[r[7]]) continue; const x = json(r[10]), hand = !r[7], t = hand && taskName[low(r[3])], p = hand && (byName[low(r[4])] || d.projects[t?.pid]); const f = {id:r[7]||newId(),d:r[0],time:clock(r[1]),min:NUM(r[2]),tn:r[3]||'',pn:hand?p?.name||r[4]||'':r[4]||'',full:r[5]!=='Stopped early',notes:Array.isArray(x.n)?x.n:r[6]?[r[6]]:[],tid:hand?t?.id||'':r[8]||'',pid:hand?p?.id||'':r[9]||'',len:x.len||NUM(r[2])}; seen[f.id] = 1; d.focus[f.id] = f; if (hand) fix.focus.push([row,f]); }
       miles.forEach((r,i) => { if (!r[0]) return; const x = json(r[5]), p = project(r[1],x), mid = free('miles',r[4]), m = d.miles[mid] = {id:mid,name:r[0],pid:p?.id||'',pn:p?.name||'',due:day(r[2]),done:/^yes$/i.test(r[3]||'')}; if (mid !== r[4] || m.pn !== (r[1]||'') || m.pid !== (x.p||'')) fix.miles.push([i+2,m]); });
+      rewards.forEach((r,i) => { if (!r[0]) return; const x = json(r[5]), rid = free('rewards',r[4]), v = d.rewards[rid] = {id:rid,name:r[0],beats:Math.max(0,Math.round(NUM(r[1]))),kind:back(RKIND,r[2])||'reward',d:day(r[3]),...(x.k?{k:String(x.k)}:{}),...(NUM(x.n)?{n:NUM(x.n)}:{}),...(NUM(x.at)?{at:NUM(x.at)}:{})}; if (rid !== r[4]) fix.rewards.push([i+2,v]); });
+      d.older = Math.max(0,NUM(total[0]?.[0])-Object.values(d.focus).reduce((n,f) => n+f.min,0));
       // Focus time older than the sessions read here, so totals still cover everything
       for (const [table,key] of [['projects','pid'],['tasks','tid']]) { const near = {}; for (const f of Object.values(d.focus)) near[f[key]] = (near[f[key]]||0)+f.min; for (const o of Object.values(d[table])) { const old = Math.max(0,o.all-(near[o.id]||0)); delete o.all; if (old) o.old = old; } }
       if (made.length) await io.set(id,`Projects!A${projects.length+2}:G${projects.length+1+made.length}`,made.map(T.projects.row));
@@ -166,7 +178,7 @@ const Store = (() => {
       ls.set('tempo-cache-'+id,d) || ls.del('tempo-cache-'+id); hooks.data(overlay(d)); tell({phase:'ready',cached:true,loadedAt:Date.now(),error:null}); loading = false; schedule(200);
     } catch (e) { crash(e); } finally { loading = false; }
   }
-  function overlay(d) { const o = structuredClone(d); for (const t of TABLES) for (const k in out[t]) out[t][k] ? o[t][k] = out[t][k] : delete o[t][k]; if (out.meta.settings) o.settings = {...o.settings,...out.meta.settings}; return o; }
+  function overlay(d) { const o = structuredClone(d); for (const t of TABLES) o[t] ??= {}; for (const t of TABLES) for (const k in out[t]) out[t][k] ? o[t][k] = out[t][k] : delete o[t][k]; if (out.meta.settings) o.settings = {...o.settings,...out.meta.settings}; return o; }
 
   /* ---------- write ---------- */
   function put(table,id,value) { out[table][id] = value === undefined ? null : value === null ? null : structuredClone(value); keepOut(); tell({}); schedule(1200); }

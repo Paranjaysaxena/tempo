@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tempo</title>
-<meta name="claude:search" content="A to-do list, project manager and pomodoro focus timer in one app. Add tasks by typing a line with a date, project, priority and planned sessions, plan the day, track projects and milestones, and run focus sessions on a red metronome whose weight slides down as time passes. Data is kept in the person’s own Google Sheet. Also called a task manager, planner or pomodoro tracker.">
+<meta name="claude:search" content="A to-do list, project manager and pomodoro focus timer in one app. Add tasks by typing a line with a date, project, priority and planned sessions, plan the day, track projects and milestones, run focus sessions on a red metronome whose weight slides down as time passes, and earn beats to spend on your own rewards. Data is kept in the person’s own Google Sheet. Also called a task manager, planner or pomodoro tracker.">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Besley:wght@600;700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -71,9 +71,19 @@ dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(560px,
 .set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;border-bottom:1px solid var(--line);min-height:60px}.set .chip{min-height:44px}
 .gate{min-height:100dvh;background:var(--field);color:var(--on);display:grid;place-items:center;padding:28px 20px;text-align:center}.gate>div{max-width:440px;display:grid;gap:16px;justify-items:center}.gate svg{width:170px;height:auto}.gate input{background:#ffffff10;border-color:#ffffff40;color:var(--on)}.gate form{width:100%;text-align:left;display:grid;gap:6px;margin-top:10px}.gate .mut{color:var(--ondim)}.gate .bar{width:240px}
 kbd{font:600 13px "Hanken Grotesk",sans-serif;background:var(--soft);border-radius:6px;padding:3px 8px}code{background:var(--soft);border-radius:6px;padding:2px 7px;font:500 15px "Hanken Grotesk",sans-serif;overflow-wrap:anywhere}
+/* rewards */
+.ladder{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;align-items:end;height:104px;margin:18px 0 12px}.ladder i{border-radius:4px 4px 0 0;background:#ffffff22}.ladder i.got{background:var(--on)}.ladder i.now{background:var(--red)}
+.rbar{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin-top:14px;min-height:44px;color:var(--on);font-weight:500}.rbar b{font:700 17px Besley,serif}.rbar .mut{font-weight:400}
+.chal{background:var(--soft);border-radius:14px;padding:18px;margin-top:22px}.chal .bar{margin:12px 0 6px;color:var(--hot)}.chal b{font-size:18px}
+.prize{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}.prize>button:first-child{min-height:44px}.prize .nm{font-weight:500;overflow-wrap:anywhere;display:block}.prize .bar{grid-column:1/-1;height:4px;color:var(--mut)}.prize .btn{min-width:96px}
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:12px;margin-top:10px}.badge{border-radius:12px;padding:14px;border:1px dashed var(--line);color:var(--mut)}.badge b{display:block;font:700 17px/1.2 Besley,serif;margin-bottom:4px}.badge.got{background:var(--field);color:var(--ondim);border:1px solid var(--field)}.badge.got b{color:var(--on)}
+#party{position:fixed;z-index:30;inset:0;display:grid;place-items:center;background:#170d1299;padding:20px;overflow:hidden}#party>div{position:relative;z-index:1;background:var(--red);color:#fff;border-radius:20px;padding:30px 26px 24px;text-align:center;max-width:360px;width:100%;display:grid;gap:10px;justify-items:center;animation:pop .35s cubic-bezier(.2,1.4,.5,1)}#party h2{font-size:28px}#party .btn{background:#fff;color:#2a1620;margin-top:8px}@keyframes pop{from{transform:scale(.8);opacity:0}}
+#party i{position:absolute;top:-60px;width:12px;height:44px;border-radius:3px;animation:fall 2.600s ease-in forwards}@keyframes fall{to{transform:translateY(calc(100vh + 120px)) rotate(400deg)}}@media(prefers-reduced-motion:reduce){#party i{display:none}}
+@media(max-width:420px){nav button{font-size:13px}}
 </style>
 <div id="mini" hidden></div>
+<div id="party" role="status" hidden></div>
 <div id="toast" role="status" hidden></div>
 <dialog id="dlg" aria-labelledby="dtitle"></dialog>
-<script src="parse.js"></script><script src="store.js"></script><script src="app.js"></script>
+<script src="parse.js"></script><script src="rewards.js"></script><script src="store.js"></script><script src="app.js"></script>
 </body></html>
